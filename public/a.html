@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>ScoutSNF</title>
+  </head>
+  <body>
+    <p>This link is not valid.</p>
+    <script>
+      // Forwards the owner's short approval link to the Apps Script page (apps-script/Approvals.gs).
+      var key = location.hash.slice(1)
+      if (/^[\w-]{22}$/.test(key)) {
+        document.body.textContent = 'Opening…'
+        location.replace(
+          'https://script.google.com/macros/s/AKfycbzLO2Z6YsfyOHu8333hnjrMDtJp9W_dUFdUEDtc5CJM9W1hm-agoKY6ATX72xE5XgZg/exec?owner=' + key
+        )
+      } else if (key === 'test') {
+        document.body.textContent = 'Test alert works.'
+      }
+    </script>
+  </body>
+</html>

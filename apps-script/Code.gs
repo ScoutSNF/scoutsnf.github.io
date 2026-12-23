@@ -3,6 +3,8 @@
  * ---------------------------------------------------------
  * Writes every app open to the "Log" tab.
  * Blocks any email listed in the "Denied" tab.
+ * Lets in only emails on the "Approved" tab; anyone else waits until the owner
+ * approves them from the link in an alert (see Approvals.gs).
  * Deploy as a Web App. Execute as: Me. Access: Anyone.
  *
  * Reference only -- this file is never bundled by the app's build. Copy its
@@ -18,7 +20,8 @@ var LOG_SHEET = 'Log';
 var DENY_SHEET = 'Denied';
 
 function doGet(e) {
-  return handle((e && e.parameter) || {});
+  var p = (e && e.parameter) || {};
+  return ownerPage(p) || handle(p);
 }
 
 function doPost(e) {
@@ -57,7 +60,13 @@ function handle(p) {
     deny.setFrozenRows(1);
   }
 
-  var denied = isDenied(deny, email);
+  var blocked = isDenied(deny, email);
+  var waiting = !blocked && notApproved(ss.getSheetByName('Approved'), email);
+  var denied = blocked || waiting;
+  if (waiting) askOwner(ss, name, email);
+
+  // The waiting screen asks again every few seconds. Log only the first try and the final answer.
+  if (waiting && event === 'waiting') return json({ ok: true, allowed: false, waiting: true });
 
   log.appendRow([
     new Date(),
@@ -68,7 +77,7 @@ function handle(p) {
     sheetSafe(ua)
   ]);
 
-  return json({ ok: true, allowed: !denied });
+  return json({ ok: true, allowed: !denied, waiting: waiting });
 }
 
 function isDenied(deny, email) {
@@ -104,4 +113,8 @@ function json(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+function notApproved(sheet, email) {
+  return !!sheet && sheet.getLastRow() > 1 && !isDenied(sheet, email);
 }

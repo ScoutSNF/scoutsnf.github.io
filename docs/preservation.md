@@ -188,6 +188,9 @@ and drags the whole document sideways.
 - **This is a sign-in log, not security.** The app files are public by design. Never harden it,
   move hosts, add a backend, or add an auth library.
 - Blocking is done by adding an email — or `@domain.com` — to the sheet's "Denied" tab.
+- Only emails on the sheet's "Approved" tab get in. Anyone else sees "Waiting for approval" while
+  the owner gets an alert that links to Approve and Block (`apps-script/Approvals.gs`, short link
+  `public/a.html`). The app opens by itself once approved. Alerts are texts until March 31, 2027, then email.
 - Bumping `GATE_VERSION` must flush caches, unregister service workers, clear `scoutsnf.*` local
   storage, and force everyone back through the gate.
 - A 7-day offline grace period applies when the endpoint is unreachable.
