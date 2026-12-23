@@ -16,7 +16,10 @@ interface Identity {
   device: string
 }
 
-type Screen = 'loading' | 'form' | 'ok' | 'ended' | 'offline'
+type Screen = 'loading' | 'form' | 'ok' | 'waiting' | 'ended' | 'offline'
+
+/** true = let in, 'waiting' = the owner has not approved this person yet, false = blocked, null = no answer. */
+type CheckResult = boolean | 'waiting' | null
 
 function makeDeviceId(): string {
   try {
@@ -62,10 +65,10 @@ function setLastCheck(ts: number): void {
 
 /**
  * Plain GET, no custom headers, no body -- Apps Script triggers a CORS preflight
- * (which fails) if either is added. Returns true/false from the server's
- * `allowed` field, or null on any thrown error (network down, bad endpoint, etc).
+ * (which fails) if either is added. Reads the server's `allowed` and `waiting`
+ * fields, or returns null on any thrown error (network down, bad endpoint, etc).
  */
-async function checkIn(identity: Identity, event: string): Promise<boolean | null> {
+async function checkIn(identity: Identity, event: string): Promise<CheckResult> {
   try {
     const params = new URLSearchParams({
       name: identity.name,
@@ -75,8 +78,9 @@ async function checkIn(identity: Identity, event: string): Promise<boolean | nul
       ua: navigator.userAgent.slice(0, 200)
     })
     const res = await fetch(`${ENDPOINT}?${params.toString()}`, { redirect: 'follow' })
-    const data = (await res.json()) as { allowed?: boolean }
-    return data.allowed === false ? false : true
+    const data = (await res.json()) as { allowed?: boolean; waiting?: boolean }
+    if (data.allowed !== false) return true
+    return data.waiting === true ? 'waiting' : false
   } catch {
     return null
   }
@@ -141,6 +145,12 @@ export default function AccessGate({ children }: { children: ReactNode }) {
         setScreen('ok')
         return
       }
+      if (result === 'waiting') {
+        // Not approved: a check-in from before approval was required must not open the app offline.
+        localStorage.removeItem(LAST_CHECK_KEY)
+        setScreen('waiting')
+        return
+      }
       if (result === false) {
         clearIdentity()
         setScreen('ended')
@@ -152,6 +162,50 @@ export default function AccessGate({ children }: { children: ReactNode }) {
       setScreen(withinGrace ? 'ok' : 'offline')
     }
   }, [])
+
+  // While waiting, ask the server again so approval opens the app without a reload.
+  // Every 10 seconds for 10 minutes, then once a minute. Paused while the page is hidden.
+  useEffect(() => {
+    if (screen !== 'waiting') return
+    const started = Date.now()
+    let stopped = false
+    let timer = 0
+
+    async function poll() {
+      const identity = loadIdentity()
+      if (identity && !document.hidden) {
+        const result = await checkIn(identity, 'waiting')
+        if (stopped) return
+        if (result === true) {
+          setLastCheck(Date.now())
+          setScreen('ok')
+          return
+        }
+        if (result === false) {
+          clearIdentity()
+          setScreen('ended')
+          return
+        }
+      }
+      schedule()
+    }
+    function schedule() {
+      timer = window.setTimeout(() => void poll(), Date.now() - started < 10 * 60 * 1000 ? 10_000 : 60_000)
+    }
+    function onVisible() {
+      if (document.hidden) return
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => void poll(), 300)
+    }
+
+    schedule()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      stopped = true
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [screen])
 
   function validate(): string | null {
     if (name.trim().length < 2) return 'Enter your full name.'
@@ -177,6 +231,10 @@ export default function AccessGate({ children }: { children: ReactNode }) {
       return
     }
     saveIdentity(identity)
+    if (result === 'waiting') {
+      setScreen('waiting')
+      return
+    }
     setLastCheck(Date.now())
     setScreen('ok')
   }
@@ -237,6 +295,15 @@ export default function AccessGate({ children }: { children: ReactNode }) {
               Your name and email are recorded to manage who has access. Nothing else is collected.
             </p>
           </form>
+        )}
+
+        {screen === 'waiting' && (
+          <div>
+            <h1 className="mb-2 text-base font-semibold text-slate-900 dark:text-slate-100">Waiting for approval</h1>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Your request was sent. Keep this page open and ScoutSNF will open as soon as you are approved.
+            </p>
+          </div>
         )}
 
         {screen === 'ended' && (
